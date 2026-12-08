@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>代工資料組合檢查工具 V5</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    :root{--bg:#f4f6f8;--surface:#fff;--text:#1f2937;--muted:#667085;--line:#d7dde5;--accent:#0f766e;--accent-dark:#115e59;--danger:#b42318;--ok:#147d3f}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft JhengHei","Noto Sans TC",Arial,sans-serif}header{background:#27323a;color:#fff;padding:18px 24px}h1{margin:0;font-size:22px;letter-spacing:0}main{width:min(1240px,calc(100% - 32px));margin:18px auto 32px}.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:14px}.tabs{display:flex;gap:8px;margin-bottom:14px;overflow-x:auto}.tab{min-width:120px;background:#fff;color:var(--text);border-color:var(--line)}.tab.active{background:var(--accent);border-color:var(--accent);color:#fff}.grid{display:grid;grid-template-columns:minmax(360px,1.2fr) minmax(320px,.8fr);gap:14px;align-items:start}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}.dropzone{min-height:172px;border:2px dashed #aab3c0;border-radius:8px;background:#fbfcfd;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:18px;cursor:pointer}.dropzone.dragover{border-color:var(--accent);background:#eef8f6}.dropzone strong{font-size:17px}.dropzone span,.hint{color:var(--muted);font-size:13px;line-height:1.65}input[type=file]{display:none}input[type=text]{min-height:38px;border:1px solid var(--line);border-radius:6px;padding:0 10px;font-size:14px}button{min-height:38px;border:1px solid var(--accent);border-radius:6px;padding:0 14px;background:var(--accent);color:#fff;font-weight:700;cursor:pointer;white-space:nowrap}button:hover{background:var(--accent-dark)}button.secondary{background:#fff;color:var(--accent)}button.secondary:hover{background:#eef8f6}button:disabled{border-color:#c7cdd5;background:#d9dee5;color:#77808c;cursor:not-allowed}.summary{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px;margin-top:14px}.metric{border:1px solid var(--line);border-radius:8px;padding:12px;background:#fbfcfd;color:var(--muted);font-size:13px}.metric b{display:block;margin-top:4px;color:var(--text);font-size:24px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #e5e9ef;padding:8px;text-align:left;vertical-align:top}th{background:#eef2f6;color:#475467;font-weight:700}.tag{display:inline-block;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:700;background:#eef4ff;color:#175cd3;margin:0 4px 4px 0}.tag.ok{background:#ecfdf3;color:#027a48}.tag.error{background:#fef3f2;color:var(--danger)}.file-list,.code-list,.messages{margin:0;padding-left:18px;line-height:1.55}.file-list{max-height:112px;overflow:auto;overflow-wrap:anywhere}.code-list{max-height:230px;overflow:auto;padding-left:0;list-style:none;border:1px solid var(--line);border-radius:8px;background:#fbfcfd}.code-list li{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid #edf0f3;font-family:Consolas,monospace;font-size:13px}.code-list li:last-child{border-bottom:0}.code-list button{min-height:24px;padding:0 8px;border-color:#f0c3bd;background:#fff;color:var(--danger);font-size:12px}.hidden{display:none}.empty{color:var(--muted);padding:16px 0}.downloads{display:flex;flex-wrap:wrap;gap:8px}.db-panel{border:1px solid var(--line);border-radius:8px;background:#fbfcfd;padding:12px;margin-top:12px}.db-panel .toolbar{margin-top:8px}@media(max-width:900px){.grid,.summary{grid-template-columns:1fr}button{width:100%}}
+  </style>
+</head>
+<body>
+  <header><h1>代工資料組合檢查工具 V5</h1></header>
+  <main>
+    <nav class="tabs">
+      <button id="rawTab" class="tab active" type="button">原料收貨</button>
+      <button id="productTab" class="tab" type="button">成品製造</button>
+      <button id="deliveryTab" class="tab" type="button">工廠交貨</button>
+    </nav>
+
+    <section class="panel grid">
+      <div>
+        <label id="dropzone" class="dropzone" tabindex="0">
+          <strong id="dropTitle">拖曳或選取多份原物料收貨 Excel</strong>
+          <span id="fileLabel">可一次匯入 .xls / .xlsx / .xlsm，多份檔案會合併四個收貨相關頁籤。</span>
+          <ul id="fileList" class="file-list"></ul>
+          <input id="fileInput" type="file" accept=".xls,.xlsx,.xlsm" multiple>
+        </label>
+        <div class="toolbar">
+          <button id="runButton" disabled>產生合併並檢查</button>
+          <button id="deliveryCompareButton" class="hidden" disabled>製造比對</button>
+          <button id="clearButton" class="secondary" disabled>清除檔案</button>
+          <button id="zipButton" class="secondary" disabled>下載 ZIP</button>
+          <button id="confirmButton" class="secondary hidden" disabled>內容確認</button>
+          <button id="mailButton" class="secondary hidden" disabled>發信通知</button>
+        </div>
+      </div>
+
+      <div id="productCodePanel" class="hidden">
+        <strong>產品自編碼清單</strong>
+        <div class="hint">啟動時使用內建的產品自編碼清單；可匯入 JSON 替換，也可匯出目前清單。</div>
+        <div class="toolbar">
+          <input id="codeInput" type="text" placeholder="輸入產品自編碼">
+          <button id="addCodeButton" class="secondary" type="button">新增</button>
+          <button id="importCodesButton" class="secondary" type="button">匯入 JSON</button>
+          <button id="exportCodesButton" class="secondary" type="button">匯出 JSON</button>
+          <input id="codeFileInput" type="file" accept=".json">
+        </div>
+        <ul id="codeList" class="code-list"></ul>
+      </div>
+
+      <div id="rawHelpPanel">
+        <strong>原料收貨規則</strong>
+        <div class="hint">合併「收貨資料、收貨資料供應商、收貨資料原材料日期、收貨資料收貨日期」。收貨資料依原材料自編碼加總收貨總淨重與收貨總數量。</div>
+      </div>
+
+      <div id="deliveryPanel" class="hidden">
+        <strong>製造資料庫</strong>
+        <div class="hint">成品製造檢查通過後按「內容確認」，會把來源、產品自編碼、製造日期、有效日期加入資料庫。舊資料可用 Excel 或 JSON 匯入，採新增方式不覆蓋；HTML 啟動時會嘗試讀取同資料夾 manufacture_database.json。</div>
+        <div class="summary">
+          <div class="metric">資料筆數<b id="mDb">0</b></div>
+          <div class="metric">來源數<b id="mDbSource">0</b></div>
+        </div>
+        <div class="toolbar">
+          <button id="importDbButton" class="secondary" type="button">匯入製造資料庫 Excel</button>
+          <button id="importDbJsonButton" class="secondary" type="button">匯入製造資料庫 JSON</button>
+          <button id="exportDbButton" class="secondary" type="button">匯出製造資料庫 JSON</button>
+          <button id="clearDbButton" class="secondary" type="button">清空資料庫</button>
+          <input id="dbFileInput" type="file" accept=".xls,.xlsx,.xlsm">
+          <input id="dbJsonFileInput" type="file" accept=".json">
+        </div>
+        <div id="dbPreview" class="db-panel"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <strong>啟動資料</strong>
+      <div id="startupStatus" class="hint">正在載入製造資料庫...</div>
+    </section>
+
+    <section class="panel">
+      <div class="summary">
+        <div class="metric">匯入檔案數<b id="mFiles">0</b></div>
+        <div class="metric">輸入明細列數<b id="mBefore">0</b></div>
+        <div class="metric">輸出/比對列數<b id="mAfter">0</b></div>
+        <div class="metric">檢查異常數<b id="mIssues">0</b></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div id="result" class="empty">尚未執行。</div>
+    </section>
+  </main>
+
+  <script>
+    const DEFAULT_PRODUCT_CODES = ["8001039","8000879","8000905","8001003","8001062","8000880","8001050","8001067","8001070","8001068","8001069","5569213","5569217","5569212","8001072","8001048","8001032","8001033","5569215","5569214"];
+    const PRODUCT_CODE_STORAGE = "nontrace.oem.productCodes.v3";
+    const MANUFACTURE_DB_STORAGE = "nontrace.oem.manufactureDb.v3";
+    const SOURCES = ["優仕","新德貿","金典","新德貿日初","百鴻","晨希","禾蛋"];
+    const RECIPIENT_RULES = {
+      "優仕": ["Mayyu_Chang@weichuan.com.tw"],
+      "新德貿": ["Sandy_Tseng@weichuan.com.tw"],
+      "德貿": ["Sandy_Tseng@weichuan.com.tw"],
+      "新德貿日初": ["Sandy_Tseng@weichuan.com.tw"],
+      "百鴻": ["Sandy_Tseng@weichuan.com.tw"],
+      "晨希": ["Sandy_Tseng@weichuan.com.tw"],
+      "禾蛋": ["Sandy_Tseng@weichuan.com.tw"],
+      "金典": ["Sandy_Tseng@weichuan.com.tw","Weilun_He@weichuan.com.tw"]
+    };
+    const MAIL_CC = "FH_Hsu@weichuan.com.tw";
+
+    const P = { sheetMan:"製造資料", sheetDate:"製造資料產品日期", declareType:"申報方式(必填)", declareDate:"申報日期(必填)", serial:"申報日期流水號", code:"產品自編碼(必填)", weight:"總淨重(必填)", mark:"標記", manufactureDate:"製造日期(必填)", expiryDate:"有效日期(必填)" };
+    const PRODUCT_MAN_BEFORE = [P.declareType,P.declareDate,P.serial,P.code,P.weight,P.mark];
+    const PRODUCT_MAN_AFTER = [P.declareType,P.declareDate,P.serial,P.code,P.weight];
+    const PRODUCT_DATE_BEFORE = [P.declareType,P.declareDate,P.serial,P.code,P.manufactureDate,P.expiryDate,P.mark];
+    const PRODUCT_DATE_AFTER = [P.declareType,P.declareDate,P.serial,P.code,P.manufactureDate,P.expiryDate];
+
+    const R = { declareType:"申報方式(必填)", declareDate:"申報日期(必填)", serial:"申報日期流水號", code:"原材料自編碼(必填)", vendorCode:"原材料廠商自編碼", receiptWeight:"收貨總淨重", receiptQty:"收貨總數量", qtyUnit:"數量單位", stockWeight:"庫存總淨重", stockQty:"庫存總數量", supplierCode:"供應商自編碼(必填)", materialMfgDate:"原材料製造日期", materialExpDate:"原材料有效日期", receiveDate:"收貨日期(必填)" };
+    const RAW_SHEETS = [
+      { key:"receipt", name:"收貨資料", primary:R.code, headers:[R.declareType,R.declareDate,R.serial,R.code,R.vendorCode,R.receiptWeight,R.receiptQty,R.qtyUnit,R.stockWeight,R.stockQty] },
+      { key:"supplier", name:"收貨資料供應商", primary:R.code, headers:[R.declareType,R.declareDate,R.serial,R.code,R.vendorCode,R.supplierCode] },
+      { key:"materialDate", name:"收貨資料原材料日期", primary:R.code, headers:[R.declareType,R.declareDate,R.serial,R.code,R.vendorCode,R.materialMfgDate,R.materialExpDate] },
+      { key:"receiveDate", name:"收貨資料收貨日期", primary:R.code, headers:[R.declareType,R.declareDate,R.serial,R.code,R.vendorCode,R.receiveDate] }
+    ];
+
+    const D = { sheet:"交貨資料產品日期", code:"產品自編碼(必填)", manufactureDate:"產品製造日期", expiryDate:"產品有效日期" };
+    const app = {
+      mode:"raw",
+      raw:{files:[], output:null},
+      product:{files:[], output:null},
+      delivery:{files:[], output:null},
+      productCodes:loadProductCodes(),
+      manufactureDb:loadManufactureDb()
+    };
+
+    const el = {
+      rawTab:document.getElementById("rawTab"), productTab:document.getElementById("productTab"), deliveryTab:document.getElementById("deliveryTab"),
+      dropzone:document.getElementById("dropzone"), fileInput:document.getElementById("fileInput"), dropTitle:document.getElementById("dropTitle"), fileLabel:document.getElementById("fileLabel"), fileList:document.getElementById("fileList"),
+      runButton:document.getElementById("runButton"), deliveryCompareButton:document.getElementById("deliveryCompareButton"), clearButton:document.getElementById("clearButton"), zipButton:document.getElementById("zipButton"), confirmButton:document.getElementById("confirmButton"), mailButton:document.getElementById("mailButton"),
+      productCodePanel:document.getElementById("productCodePanel"), rawHelpPanel:document.getElementById("rawHelpPanel"), deliveryPanel:document.getElementById("deliveryPanel"),
+      codeInput:document.getElementById("codeInput"), codeFileInput:document.getElementById("codeFileInput"), dbFileInput:document.getElementById("dbFileInput"), dbJsonFileInput:document.getElementById("dbJsonFileInput"), startupStatus:document.getElementById("startupStatus"), result:document.getElementById("result")
+    };
+
+    setupEvents();
+    renderCodes();
+    renderDb();
+    refreshUi();
+    loadStartupJsons();
+
+    function setupEvents(){
+      el.rawTab.addEventListener("click",()=>setMode("raw"));
+      el.productTab.addEventListener("click",()=>setMode("product"));
+      el.deliveryTab.addEventListener("click",()=>setMode("delivery"));
+      el.fileInput.addEventListener("change",()=>addFiles(Array.from(el.fileInput.files||[])));
+      el.dropzone.addEventListener("click",()=>el.fileInput.click());
+      el.dropzone.addEventListener("keydown",event=>{ if(event.key==="Enter"||event.key===" "){ event.preventDefault(); el.fileInput.click(); }});
+      ["dragenter","dragover"].forEach(name=>el.dropzone.addEventListener(name,event=>{ event.preventDefault(); el.dropzone.classList.add("dragover"); }));
+      ["dragleave","drop"].forEach(name=>el.dropzone.addEventListener(name,event=>{ event.preventDefault(); el.dropzone.classList.remove("dragover"); }));
+      el.dropzone.addEventListener("drop",event=>{ event.preventDefault(); addFiles(Array.from(event.dataTransfer.files||[])); });
+      el.runButton.addEventListener("click",processCurrentMode);
+      el.deliveryCompareButton.addEventListener("click",processCurrentMode);
+      el.clearButton.addEventListener("click",clearFiles);
+      el.zipButton.addEventListener("click",downloadZip);
+      el.confirmButton.addEventListener("click",confirmProductContent);
+      el.mailButton.addEventListener("click",sendNotificationMail);
+      document.getElementById("addCodeButton").addEventListener("click",addCodeFromInput);
+      el.codeInput.addEventListener("keydown",event=>{ if(event.key==="Enter") addCodeFromInput(); });
+      document.getElementById("importCodesButton").addEventListener("click",()=>el.codeFileInput.click());
+      document.getElementById("exportCodesButton").addEventListener("click",exportCodesJson);
+      el.codeFileInput.addEventListener("change",importCodesJson);
+      document.getElementById("importDbButton").addEventListener("click",()=>el.dbFileInput.click());
+      document.getElementById("importDbJsonButton").addEventListener("click",()=>el.dbJsonFileInput.click());
+      document.getElementById("exportDbButton").addEventListener("click",exportManufactureDbJson);
+      document.getElementById("clearDbButton").addEventListener("click",clearManufactureDb);
+      el.dbFileInput.addEventListener("change",importManufactureDbExcel);
+      el.dbJsonFileInput.addEventListener("change",importManufactureDbJson);
+    }
+
+    function setMode(mode){ app.mode=mode; ["raw","product","delivery"].forEach(key=>el[key+"Tab"].classList.toggle("active",mode===key)); refreshUi(); renderStoredResult(); }
+    function activeState(){ return app[app.mode]; }
+    function addFiles(files){ const state=activeState(); const excel=files.filter(file=>/\.(xls|xlsx|xlsm)$/i.test(file.name)); const seen=new Set(state.files.map(file=>`${file.name}|${file.size}|${file.lastModified}`)); excel.forEach(file=>{ const key=`${file.name}|${file.size}|${file.lastModified}`; if(!seen.has(key)){ state.files.push(file); seen.add(key); }}); el.fileInput.value=""; state.output=null; refreshUi(); renderResultEmpty(); }
+    function clearFiles(){ const state=activeState(); state.files=[]; state.output=null; el.fileInput.value=""; refreshUi(); renderResultEmpty(); }
+
+    function refreshUi(){
+      const state=activeState();
+      el.productCodePanel.classList.toggle("hidden",app.mode!=="product");
+      el.rawHelpPanel.classList.toggle("hidden",app.mode!=="raw");
+      el.deliveryPanel.classList.toggle("hidden",app.mode!=="delivery");
+      el.runButton.classList.toggle("hidden",app.mode==="delivery");
+      el.deliveryCompareButton.classList.toggle("hidden",app.mode!=="delivery");
+      el.confirmButton.classList.toggle("hidden",app.mode!=="product");
+      el.mailButton.classList.toggle("hidden",app.mode!=="delivery");
+      if(app.mode==="raw"){ el.dropTitle.textContent="拖曳或選取多份原物料收貨 Excel"; el.fileLabel.textContent=state.files.length?`已選取 ${state.files.length} 份原料檔`:"可一次匯入 .xls / .xlsx / .xlsm，多份檔案會合併四個收貨相關頁籤。"; }
+      if(app.mode==="product"){ el.dropTitle.textContent="拖曳或選取多份成品製造 Excel"; el.fileLabel.textContent=state.files.length?`已選取 ${state.files.length} 份成品檔`:"可一次匯入 .xls / .xlsx / .xlsm，多份檔案會合併「製造資料」與「製造資料產品日期」。"; }
+      if(app.mode==="delivery"){ el.dropTitle.textContent="拖曳或選取工廠交貨 Excel"; el.fileLabel.textContent=state.files.length?`已選取 ${state.files.length} 份交貨檔`:"匯入含「交貨資料產品日期」頁籤的工廠交貨檔，按「製造比對」。"; }
+      el.fileList.innerHTML=state.files.map(file=>`<li>${escapeHtml(file.name)}</li>`).join("");
+      el.runButton.disabled=state.files.length===0;
+      el.deliveryCompareButton.disabled=state.files.length===0;
+      el.clearButton.disabled=state.files.length===0;
+      el.zipButton.disabled=!state.output||!state.output.outputs.length;
+      el.confirmButton.disabled=!(app.product.output&&app.product.output.issues.length===0&&app.product.output.dbRecords&&app.product.output.dbRecords.length);
+      el.mailButton.disabled=!(app.delivery.output&&app.delivery.output.missing&&app.delivery.output.missing.length);
+      document.getElementById("mFiles").textContent=state.files.length;
+      document.getElementById("mBefore").textContent=state.output?state.output.beforeRows:0;
+      document.getElementById("mAfter").textContent=state.output?state.output.afterRows:0;
+      document.getElementById("mIssues").textContent=state.output?state.output.issues.length:0;
+      renderDb();
+    }
+
+    async function processCurrentMode(){
+      if(typeof XLSX==="undefined"){ renderFatal("SheetJS 載入失敗，請確認可連線到 cdn.jsdelivr.net 後重新開啟工具。"); return; }
+      renderWorking();
+      try{
+        if(app.mode==="raw") app.raw.output=await processRawFiles(app.raw.files);
+        if(app.mode==="product") app.product.output=await processProductFiles(app.product.files);
+        if(app.mode==="delivery") app.delivery.output=await processDeliveryFiles(app.delivery.files);
+        activeState().output.issues.push(...await validateDeclareDatesAcrossFiles(activeState().files));
+        renderStoredResult();
+      }catch(error){ renderFatal(error.message||String(error)); }
+      refreshUi();
+    }
+
+    async function processProductFiles(files){
+      const messages=[], rawManRows=[], rawDateRows=[];
+      for(const file of files){ const wb=await readWorkbook(file); const mark=detectSource(file.name); appendPickedRows(rawManRows,readRows(wb,P.sheetMan,P.code,file.name,messages),PRODUCT_MAN_BEFORE,file.name,mark,messages); appendPickedRows(rawDateRows,readRows(wb,P.sheetDate,P.code,file.name,messages),PRODUCT_DATE_BEFORE,file.name,mark,messages); }
+      const beforeMan=[PRODUCT_MAN_BEFORE].concat(rawManRows), beforeDate=[PRODUCT_DATE_BEFORE].concat(rawDateRows);
+      const afterManBody=mergeProductManufactureRows(rawManRows), afterDateBody=dedupeRows(rawDateRows.map(normalizeProductDateRow));
+      const afterMan=[PRODUCT_MAN_AFTER].concat(afterManBody), afterDate=[PRODUCT_DATE_AFTER].concat(afterDateBody);
+      const issues=validateProductOutput(afterMan,afterDate,findProductBlankWeightConflicts(rawManRows,rawDateRows));
+      const info=parseOutputInfo(files,collectDeclareDates([rawManRows,rawDateRows]));
+      const dbRecords=buildManufactureRecordsFromProduct(rawDateRows);
+      const outputs=[{name:`非追代工_${info.period}_成品製造(合併計算後)_${info.factory}.xls`,blob:workbookToBlob(makeWorkbook([[P.sheetMan,afterMan],[P.sheetDate,afterDate]]))}];
+      if(!info.isJindian)outputs.unshift({name:`非追代工_${info.period}_成品製造(合併計算前)_${info.factory}.xls`,blob:workbookToBlob(makeWorkbook([[P.sheetMan,beforeMan],[P.sheetDate,beforeDate]]))});
+      return { outputs, beforeRows:rawManRows.length+rawDateRows.length, afterRows:afterManBody.length+afterDateBody.length, issues, messages, dbRecords };
+    }
+
+    async function processRawFiles(files){
+      const messages=[], rowsByKey=Object.fromEntries(RAW_SHEETS.map(config=>[config.key,[]]));
+      for(const file of files){ const wb=await readWorkbook(file); RAW_SHEETS.forEach(config=>appendPickedRows(rowsByKey[config.key],readRows(wb,config.name,config.primary,file.name,messages),config.headers,file.name,"",messages)); }
+      normalizeMaterialDateRows(rowsByKey.materialDate); normalizeReceiveDateRows(rowsByKey.receiveDate);
+      const receiptBody=mergeReceiptRows(rowsByKey.receipt);
+      const outputRowsByKey={receipt:receiptBody,supplier:rowsByKey.supplier,materialDate:rowsByKey.materialDate,receiveDate:rowsByKey.receiveDate};
+      const sheets=RAW_SHEETS.map(config=>[config.name,[config.headers].concat(outputRowsByKey[config.key])]);
+      const info=parseOutputInfo(files,collectDeclareDates(Object.values(rowsByKey)));
+      return { outputs:[{name:`非追代工_${info.period}_原物料收貨_${info.factory}.xls`,blob:workbookToBlob(makeWorkbook(sheets))}], beforeRows:Object.values(rowsByKey).reduce((sum,rows)=>sum+rows.length,0), afterRows:receiptBody.length+rowsByKey.supplier.length+rowsByKey.materialDate.length+rowsByKey.receiveDate.length, issues:validateMaterialOutput(sheets), messages };
+    }
+
+    async function processDeliveryFiles(files){
+      const messages=[], deliveryRows=[];
+      for(const file of files){ const wb=await readWorkbook(file); appendPickedRows(deliveryRows,readRows(wb,D.sheet,D.code,file.name,messages),[D.code,D.manufactureDate,D.expiryDate],file.name,"",messages); }
+      const normalized=deliveryRows.map(row=>[normalizeCode(row[0]),formatDate10(row[1]),formatDate10(row[2])]).filter(row=>row.some(Boolean));
+      const maintainedCodes=new Set(app.productCodes.map(normalizeCode));
+      const targetRows=normalized.filter(row=>maintainedCodes.has(row[0]));
+      const skippedCount=normalized.length-targetRows.length;
+      if(skippedCount>0)messages.push(`工廠交貨比對：${skippedCount} 筆產品自編碼不在產品自編碼清單，已略過不比對。`);
+      const dbKeys=new Set(app.manufactureDb.records.map(record=>manufactureKey(record.code,record.manufactureDate,record.expiryDate)));
+      const sourceByCode=new Map();
+      app.manufactureDb.records.forEach(record=>{ if(!sourceByCode.has(record.code)) sourceByCode.set(record.code,new Set()); sourceByCode.get(record.code).add(record.source||"未判定"); });
+      const missing=targetRows.filter(row=>!dbKeys.has(manufactureKey(row[0],row[1],row[2]))).map((row,index)=>({ seq:index+1, code:row[0], manufactureDate:row[1], expiryDate:row[2], sources:Array.from(sourceByCode.get(row[0])||["未判定"]) }));
+      const issues=missing.map(item=>({ sheet:D.sheet, row:item.seq+1, column:"製造資料庫", message:"交貨資料產品日期在製造資料庫找不到完全相同資料。", value:`${item.code} / ${item.manufactureDate} / ${item.expiryDate}` }));
+      return { outputs:[], beforeRows:deliveryRows.length, afterRows:targetRows.length, issues, messages, missing, deliveryRows:targetRows };
+    }
+
+    async function validateDeclareDatesAcrossFiles(files){
+      const issues=[], entries=[];
+      for(const file of files){
+        const wb=await readWorkbook(file);
+        for(const name of wb.SheetNames.slice(1)){
+          const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:"",raw:true,blankrows:true});
+          const headerIndex=rows.findIndex(row=>row.some(cell=>normalizeHeader(cell)===normalizeHeader(P.declareDate)));
+          if(headerIndex<0)continue;
+          const col=rows[headerIndex].findIndex(cell=>normalizeHeader(cell)===normalizeHeader(P.declareDate));
+          for(let i=headerIndex+1;i<rows.length;i++){
+            const row=rows[i]; if(isBlankRow(row))continue;
+            const value=textValue(row[col]), date=parseDateParts(value);
+            const month=/^20\d{2}[\/.-](?:0?[1-9]|1[0-2])$|^20\d{2}(?:0[1-9]|1[0-2])$/.test(value)?parseYearMonth(value):null;
+            const key=date?`${date.y}/${pad2(date.m)}/${pad2(date.d)}`:month?`${month.y}/${pad2(month.m)}`:"";
+            if(!key)issues.push({sheet:`${file.name} / ${name}`,row:i+1,column:P.declareDate,message:value?"申報日期無法辨識，請確認日期格式。":"申報日期不得為空。",value});
+            else entries.push({sheet:`${file.name} / ${name}`,row:i+1,value,key});
+          }
+        }
+      }
+      if(entries.length){ const reference=entries[0]; entries.forEach(entry=>{ if(entry.key!==reference.key)issues.push({sheet:entry.sheet,row:entry.row,column:P.declareDate,message:`申報日期與 ${reference.sheet} 第 ${reference.row} 列（${reference.key}）不一致。`,value:entry.value}); }); }
+      return issues;
+    }
+
+    function readWorkbook(file){ return file.arrayBuffer().then(buffer=>XLSX.read(buffer,{type:"array",cellDates:false,cellNF:false,cellText:true})); }
+    function readRows(wb,sheetName,primaryHeader,fileName,messages){ const actual=wb.SheetNames.includes(sheetName)?sheetName:wb.SheetNames.find(name=>normalizeHeader(name).includes(normalizeHeader(sheetName))); if(!actual){ messages.push(`${fileName}: 找不到「${sheetName}」工作表。`); return []; } const rows=XLSX.utils.sheet_to_json(wb.Sheets[actual],{header:1,defval:"",raw:true,blankrows:false}); const headerIndex=rows.findIndex(row=>row.some(cell=>normalizeHeader(cell)===normalizeHeader(primaryHeader))); if(headerIndex<0){ messages.push(`${fileName}:「${actual}」找不到「${primaryHeader}」欄位。`); return []; } return rows.slice(headerIndex).map(row=>row.map(textValue)); }
+    function appendPickedRows(target,sourceRows,headers,fileName,mark,messages){ if(!sourceRows.length)return; const sourceMap=headerMap(sourceRows[0]); const missing=headers.filter(name=>name!==P.mark&&sourceMap[normalizeHeader(name)]===undefined); if(missing.length)messages.push(`${fileName}: 缺少欄位 ${missing.join("、")}。`); const hasProductWeight=headers.includes(P.weight), codeCol=headers.findIndex(name=>name===P.code||name===R.code), weightCol=headers.indexOf(P.weight); sourceRows.slice(1).forEach(row=>{ if(isBlankRow(row))return; const out=headers.map(name=>{ if(name===P.mark)return mark||""; const index=sourceMap[normalizeHeader(name)]; return index===undefined?"":textValue(row[index]); }); if(hasProductWeight&&!textValue(out[codeCol])&&textValue(out[weightCol])&&target.length){ const prev=target[target.length-1]; if(textValue(prev[codeCol])&&!textValue(prev[weightCol])){ prev[weightCol]=out[weightCol]; return; }} target.push(out); }); }
+
+    function buildManufactureRecordsFromProduct(rawDateRows){ return dedupeObjects(rawDateRows.map(row=>({source:textValue(row[6])||"未判定",code:normalizeCode(row[3]),manufactureDate:formatDate10(row[4]),expiryDate:formatDate10(row[5]),confirmedAt:new Date().toISOString()})).filter(record=>record.code&&record.manufactureDate&&record.expiryDate)); }
+    function confirmProductContent(){ const output=app.product.output; if(!output||output.issues.length||!output.dbRecords.length)return; const added=mergeManufactureDb(output.dbRecords); alert(`已加入製造資料庫 ${added} 筆。`); renderDb(); refreshUi(); }
+    function loadManufactureDb(){ try{ const saved=JSON.parse(localStorage.getItem(MANUFACTURE_DB_STORAGE)||"null"); if(saved&&Array.isArray(saved.records))return {version:1,updatedAt:saved.updatedAt||"",records:dedupeObjects(saved.records.map(normalizeManufactureRecord))}; }catch(error){} return {version:1,updatedAt:"",records:[]}; }
+    function saveManufactureDb(){ app.manufactureDb.version=1; app.manufactureDb.updatedAt=new Date().toISOString(); localStorage.setItem(MANUFACTURE_DB_STORAGE,JSON.stringify(app.manufactureDb)); }
+    function mergeManufactureDb(records){ const before=app.manufactureDb.records.length; app.manufactureDb.records=dedupeObjects(app.manufactureDb.records.concat(records.map(normalizeManufactureRecord))); saveManufactureDb(); return app.manufactureDb.records.length-before; }
+    function normalizeManufactureRecord(record){ return {source:textValue(record.source||record["來源"]||"未判定"),code:normalizeCode(record.code||record[P.code]||record["產品自編碼(必填)"]),manufactureDate:formatDate10(record.manufactureDate||record[P.manufactureDate]||record["製造日期(必填)"]),expiryDate:formatDate10(record.expiryDate||record[P.expiryDate]||record["有效日期(必填)"]),confirmedAt:textValue(record.confirmedAt)||new Date().toISOString()}; }
+    function dedupeObjects(records){ const map=new Map(); records.forEach(record=>{ const clean=normalizeManufactureRecordShallow(record); if(clean.code&&clean.manufactureDate&&clean.expiryDate)map.set(`${clean.source}|${manufactureKey(clean.code,clean.manufactureDate,clean.expiryDate)}`,clean); }); return Array.from(map.values()).sort((a,b)=>(a.source+a.code+a.manufactureDate).localeCompare(b.source+b.code+b.manufactureDate,"zh-Hant")); }
+    function normalizeManufactureRecordShallow(record){ return {source:textValue(record.source)||"未判定",code:normalizeCode(record.code),manufactureDate:formatDate10(record.manufactureDate),expiryDate:formatDate10(record.expiryDate),confirmedAt:textValue(record.confirmedAt)||new Date().toISOString()}; }
+    function manufactureKey(code,mfg,exp){ return `${normalizeCode(code)}|${formatDate10(mfg)}|${formatDate10(exp)}`; }
+    async function importManufactureDbExcel(){ const file=el.dbFileInput.files&&el.dbFileInput.files[0]; if(!file)return; try{ const wb=await readWorkbook(file); const records=extractManufactureDbRecordsFromWorkbook(wb,file.name); if(!records.length)throw new Error("Excel 內找不到可匯入的來源、產品自編碼、製造日期、有效日期資料。"); const added=mergeManufactureDb(records); exportManufactureDbJson(); alert(`匯入完成，新增 ${added} 筆，已自動產生 manufacture_database.json。`); }catch(error){ alert(`匯入製造資料庫失敗：${error.message||error}`); } finally{ el.dbFileInput.value=""; renderDb(); refreshUi(); }}
+    function extractManufactureDbRecordsFromWorkbook(wb,fileName){ const preferred=wb.SheetNames.find(name=>normalizeHeader(name).includes(normalizeHeader("製造資料庫")))||wb.SheetNames.find(name=>normalizeHeader(name).includes(normalizeHeader(P.sheetDate)))||wb.SheetNames[0]; if(!preferred)return[]; const rows=XLSX.utils.sheet_to_json(wb.Sheets[preferred],{header:1,defval:"",raw:true,blankrows:false}).map(row=>row.map(textValue)); const headerIndex=rows.findIndex(row=>findHeaderColumn(row,[P.code,D.code,"產品自編碼"])>=0&&findHeaderColumn(row,[P.manufactureDate,D.manufactureDate,"製造日期","產品製造日期"])>=0&&findHeaderColumn(row,[P.expiryDate,D.expiryDate,"有效日期","產品有效日期"])>=0); if(headerIndex<0)return[]; const headers=rows[headerIndex], sourceCol=findHeaderColumn(headers,["來源","對象","廠商","標記"]), codeCol=findHeaderColumn(headers,[P.code,D.code,"產品自編碼"]), mfgCol=findHeaderColumn(headers,[P.manufactureDate,D.manufactureDate,"製造日期","產品製造日期"]), expCol=findHeaderColumn(headers,[P.expiryDate,D.expiryDate,"有效日期","產品有效日期"]); const fallbackSource=detectSource(fileName)||"未判定"; return rows.slice(headerIndex+1).filter(row=>!isBlankRow(row)).map(row=>({source:sourceCol>=0?textValue(row[sourceCol])||fallbackSource:fallbackSource,code:normalizeCode(row[codeCol]),manufactureDate:formatDate10(row[mfgCol]),expiryDate:formatDate10(row[expCol]),confirmedAt:new Date().toISOString()})).filter(record=>record.code&&record.manufactureDate&&record.expiryDate); }
+    function findHeaderColumn(headers,candidates){ const normalized=headers.map(normalizeHeader); return candidates.map(normalizeHeader).reduce((found,candidate)=>found>=0?found:normalized.findIndex(header=>header===candidate||header.includes(candidate)||candidate.includes(header)),-1); }
+    async function importManufactureDbJson(){ const file=el.dbJsonFileInput.files&&el.dbJsonFileInput.files[0]; if(!file)return; try{ const data=JSON.parse(await file.text()); const records=Array.isArray(data)?data:data.records; if(!Array.isArray(records))throw new Error("JSON 需為陣列，或包含 records 陣列。"); const added=mergeManufactureDb(records); alert(`JSON 匯入完成，新增 ${added} 筆。`); }catch(error){ alert(`匯入製造資料庫 JSON 失敗：${error.message||error}`); } finally{ el.dbJsonFileInput.value=""; renderDb(); refreshUi(); }}
+    async function loadStartupJsons(){ const db=await loadManufactureDbJsonFromFolder(); el.startupStatus.innerHTML=`產品自編碼：已載入內建預設 ${DEFAULT_PRODUCT_CODES.length} 筆。<br>${escapeHtml(db.message)}`; }
+    async function loadManufactureDbJsonFromFolder(){ try{ const response=await fetch("manufacture_database.json",{cache:"no-store"}); if(!response.ok)return {ok:false,message:"manufacture_database.json：未讀取到，請確認檔案在 HTML 同資料夾，或改用啟動V3工具.bat 開啟。"}; const data=await response.json(); const records=Array.isArray(data)?data:data.records; if(!Array.isArray(records))return {ok:false,message:"manufacture_database.json：格式不符，需為陣列或包含 records 陣列。"}; const added=mergeManufactureDb(records); if(added>0){ renderDb(); refreshUi(); } return {ok:true,message:`manufacture_database.json：已讀取 ${records.length} 筆，新增 ${added} 筆。`}; }catch(error){ return {ok:false,message:"manufacture_database.json：讀取失敗。若直接雙擊 HTML，請改用啟動V3工具.bat 開啟。"}; } }
+    function exportManufactureDbJson(){ downloadBlob(new Blob([JSON.stringify(app.manufactureDb,null,2)],{type:"application/json;charset=utf-8"}),"manufacture_database.json"); }
+    function clearManufactureDb(){ if(!confirm("確定清空製造資料庫？"))return; app.manufactureDb={version:1,updatedAt:new Date().toISOString(),records:[]}; saveManufactureDb(); renderDb(); refreshUi(); }
+    function renderDb(){ document.getElementById("mDb").textContent=app.manufactureDb.records.length; document.getElementById("mDbSource").textContent=new Set(app.manufactureDb.records.map(r=>r.source)).size; const rows=app.manufactureDb.records.slice(0,8).map(r=>`<tr><td>${escapeHtml(r.source)}</td><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.manufactureDate)}</td><td>${escapeHtml(r.expiryDate)}</td></tr>`).join(""); document.getElementById("dbPreview").innerHTML=app.manufactureDb.records.length?`<table><thead><tr><th>來源</th><th>產品自編碼</th><th>製造日期</th><th>有效日期</th></tr></thead><tbody>${rows}</tbody></table>`:"尚無製造資料。"; }
+
+    function sendNotificationMail(){ const output=app.delivery.output; if(!output||!output.missing||!output.missing.length)return; const groups=new Map(); output.missing.forEach(item=>{ const sources=item.sources.length?item.sources:["未判定"]; sources.forEach(source=>{ if(!groups.has(source))groups.set(source,[]); groups.get(source).push(item); }); }); const period=parseOutputInfo(app.delivery.files,[]).period.replace(".","/"); const subject=`[非追異常通知]${period}_非追代工資料製造資料錯誤`; const body=Array.from(groups.entries()).map(([source,items])=>`對象:${source}\n\n非追代工資料製造缺漏:\n序號   料號  製造日期  有效日期\n${items.map((item,i)=>`${i+1}   ${item.code}  ${item.manufactureDate}  ${item.expiryDate}`).join("\n")}`).join("\n\n"); const to=Array.from(new Set(Array.from(groups.keys()).flatMap(mailRecipientsForSource))); const url=`mailto:${encodeURIComponent(to.join(";"))}?cc=${encodeURIComponent(MAIL_CC)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; window.location.href=url; }
+    function mailRecipientsForSource(source){ if(source==="未判定")return ["Sandy_Tseng@weichuan.com.tw"]; if(source.includes("優仕"))return RECIPIENT_RULES["優仕"]; if(source.includes("金典"))return RECIPIENT_RULES["金典"]; if(source.includes("新德貿日初"))return RECIPIENT_RULES["新德貿日初"]; if(source.includes("德貿")||source.includes("新德貿"))return RECIPIENT_RULES["新德貿"]; return RECIPIENT_RULES[source]||["Sandy_Tseng@weichuan.com.tw"]; }
+
+    function normalizeProductDateRow(row){ const out=PRODUCT_DATE_AFTER.map((_,i)=>textValue(row[i])); out[0]="1"; out[4]=formatDate10(out[4]); out[5]=formatDate10(out[5]); return out; }
+    function mergeProductManufactureRows(rows){ const map=new Map(); rows.forEach(row=>{ const code=normalizeCode(row[3]), weight=textValue(row[4]); if(!code||!weight)return; if(!map.has(code))map.set(code,["1",textValue(row[1]),textValue(row[2]),code,"0"]); const target=map.get(code); target[4]=sumDecimalText(target[4],weight); }); return Array.from(map.values()).sort((a,b)=>a[3].localeCompare(b[3],"zh-Hant")); }
+    function findProductBlankWeightConflicts(manRows,dateRows){ const dateCodes=new Set(dateRows.map(row=>normalizeCode(row[3])).filter(Boolean)); return manRows.map((row,index)=>({rowNo:index+2,code:normalizeCode(row[3]),weight:textValue(row[4])})).filter(item=>item.code&&!item.weight&&dateCodes.has(item.code)); }
+    function validateProductOutput(afterMan,afterDate,blankWeightConflicts){ const issues=[], maintained=new Set(app.productCodes.map(normalizeCode)), codeSets=[]; validateProductSheetCommon(afterMan,P.sheetMan,issues,maintained,codeSets); validateProductSheetCommon(afterDate,P.sheetDate,issues,maintained,codeSets); const manMap=headerMap(afterMan[0]); afterMan.slice(1).forEach((row,i)=>{ required(issues,P.sheetMan,i+2,P.code,row[manMap[normalizeHeader(P.code)]]); required(issues,P.sheetMan,i+2,P.weight,row[manMap[normalizeHeader(P.weight)]]); }); const dateMap=headerMap(afterDate[0]); afterDate.slice(1).forEach((row,i)=>{ const rowNo=i+2; required(issues,P.sheetDate,rowNo,P.code,row[dateMap[normalizeHeader(P.code)]]); const manDate=parseDateParts(row[dateMap[normalizeHeader(P.manufactureDate)]]), reportYm=parseYearMonth(row[dateMap[normalizeHeader(P.declareDate)]]); if(manDate&&reportYm&&(manDate.y!==reportYm.y||manDate.m!==reportYm.m))issues.push({sheet:P.sheetDate,row:rowNo,column:P.manufactureDate,message:`製造日期年月 ${manDate.y}/${pad2(manDate.m)} 與申報日期年月 ${reportYm.y}/${pad2(reportYm.m)} 不同。`,value:row[dateMap[normalizeHeader(P.manufactureDate)]]}); }); blankWeightConflicts.forEach(item=>issues.push({sheet:P.sheetMan,row:item.rowNo,column:P.weight,message:`合併前「製造資料」總淨重空白，但「製造資料產品日期」存在相同產品自編碼 ${item.code}。`,value:item.code})); validateSameCodeSets(codeSets,P.code,issues); return issues; }
+    function validateProductSheetCommon(rows,sheetName,issues,maintained,codeSets){ const map=headerMap(rows[0]||[]), codeCol=map[normalizeHeader(P.code)], declareCol=map[normalizeHeader(P.declareType)], manDateCol=map[normalizeHeader(P.manufactureDate)], expDateCol=map[normalizeHeader(P.expiryDate)], codes=new Set(); rows.slice(1).forEach((row,i)=>{ const rowNo=i+2; if(declareCol!==undefined&&textValue(row[declareCol])!=="1")issues.push({sheet:sheetName,row:rowNo,column:P.declareType,message:"申報方式必須為 1。",value:row[declareCol]}); if(codeCol!==undefined){ const code=normalizeCode(row[codeCol]); if(code){ codes.add(code); if(!maintained.has(code))issues.push({sheet:sheetName,row:rowNo,column:P.code,message:"產品自編碼不在維護清單中。",value:code}); }} [manDateCol,expDateCol].forEach(col=>{ if(col!==undefined&&!isValidDate10(textValue(row[col])))issues.push({sheet:sheetName,row:rowNo,column:rows[0][col],message:"日期欄位必須符合 YYYY/MM/DD 格式。",value:row[col]}); }); }); if(codeCol!==undefined)codeSets.push({sheet:sheetName,codes}); }
+    function normalizeMaterialDateRows(rows){ rows.forEach(row=>{ row[5]=formatDate10(row[5]); row[6]=formatDate10(row[6]); }); }
+    function normalizeReceiveDateRows(rows){ rows.forEach(row=>{ row[5]=formatDate10(row[5]); }); }
+    function mergeReceiptRows(rows){ const map=new Map(); rows.forEach(row=>{ const code=normalizeCode(row[3]); if(!code)return; if(!map.has(code))map.set(code,row.slice()); else{ const target=map.get(code); target[5]=sumOptionalDecimalText(target[5],row[5]); target[6]=sumOptionalDecimalText(target[6],row[6]); }}); return Array.from(map.values()).sort((a,b)=>normalizeCode(a[3]).localeCompare(normalizeCode(b[3]),"zh-Hant")); }
+    function validateMaterialOutput(sheets){ const issues=[], codeSets=[], maxMfg=new Map(), maxReceive=new Map(); sheets.forEach(([sheetName,rows])=>{ const map=headerMap(rows[0]||[]), codeCol=map[normalizeHeader(R.code)], vendorCol=map[normalizeHeader(R.vendorCode)], declareCol=map[normalizeHeader(R.declareType)], declareDateCol=map[normalizeHeader(R.declareDate)], codes=new Set(); rows.slice(1).forEach((row,i)=>{ const rowNo=i+2; if(declareCol!==undefined&&textValue(row[declareCol])!=="1")issues.push({sheet:sheetName,row:rowNo,column:R.declareType,message:"申報方式必須為 1。",value:row[declareCol]}); if(vendorCol!==undefined)required(issues,sheetName,rowNo,R.vendorCode,row[vendorCol]); if(codeCol!==undefined){ const code=normalizeCode(row[codeCol]); if(code)codes.add(code); } if(sheetName==="收貨資料")validateReceiptRequiredByCode(row,map,rowNo,issues); if(sheetName==="收貨資料原材料日期"){ checkDateCell(issues,sheetName,rowNo,R.materialMfgDate,row[map[normalizeHeader(R.materialMfgDate)]],false); checkDateCell(issues,sheetName,rowNo,R.materialExpDate,row[map[normalizeHeader(R.materialExpDate)]],false); const mfg=parseDateParts(row[map[normalizeHeader(R.materialMfgDate)]]), code=normalizeCode(row[codeCol]); if(code&&mfg)maxDateMap(maxMfg,code,mfg); } if(sheetName==="收貨資料收貨日期"){ checkDateCell(issues,sheetName,rowNo,R.receiveDate,row[map[normalizeHeader(R.receiveDate)]],true); const receive=parseDateParts(row[map[normalizeHeader(R.receiveDate)]]), reportYm=parseYearMonth(row[declareDateCol]); if(receive&&reportYm&&(receive.y!==reportYm.y||receive.m!==reportYm.m))issues.push({sheet:sheetName,row:rowNo,column:R.receiveDate,message:`收貨日期年月 ${receive.y}/${pad2(receive.m)} 與申報日期年月 ${reportYm.y}/${pad2(reportYm.m)} 不同。`,value:row[map[normalizeHeader(R.receiveDate)]]}); const code=normalizeCode(row[codeCol]); if(code&&receive)maxDateMap(maxReceive,code,receive); }}); if(codeCol!==undefined)codeSets.push({sheet:sheetName,codes}); }); validateSameCodeSets(codeSets,R.code,issues); maxMfg.forEach((mfg,code)=>{ const receive=maxReceive.get(code); if(receive&&dateKey(mfg)>dateKey(receive))issues.push({sheet:"跨工作表",row:"",column:R.materialMfgDate,message:`同料號 ${code} 的最晚原材料製造日 ${formatParts(mfg)} 大於最晚收貨日期 ${formatParts(receive)}。`,value:code}); }); return issues; }
+    function validateReceiptRequiredByCode(row,map,rowNo,issues){ const code=normalizeCode(row[map[normalizeHeader(R.code)]]), suffix=code.includes("_")?code.split("_").slice(1).join("_"):code; if(suffix.includes("M")&&!textValue(row[map[normalizeHeader(R.receiptWeight)]]))issues.push({sheet:"收貨資料",row:rowNo,column:R.receiptWeight,message:"原材料自編碼底線後含 M，收貨總淨重必填。",value:code}); if(suffix.includes("P")&&!textValue(row[map[normalizeHeader(R.receiptQty)]]))issues.push({sheet:"收貨資料",row:rowNo,column:R.receiptQty,message:"原材料自編碼底線後含 P，收貨總數量必填。",value:code}); }
+    function checkDateCell(issues,sheet,row,column,value,requiredDate){ const text=textValue(value); if(!text){ if(requiredDate)issues.push({sheet,row,column,message:"日期欄位不得為空，且必須符合 YYYY/MM/DD。",value}); return; } if(!isValidDate10(text))issues.push({sheet,row,column,message:"日期欄位必須符合 YYYY/MM/DD 格式。",value}); }
+    function validateSameCodeSets(codeSets,column,issues){ if(codeSets.length<=1)return; const ref=codeSets[0]; for(let i=1;i<codeSets.length;i++){ const cur=codeSets[i]; if(!sameSet(ref.codes,cur.codes))issues.push({sheet:"跨工作表",row:"",column,message:`編碼清單不一致：${ref.sheet}=${ref.codes.size}，${cur.sheet}=${cur.codes.size}。`,value:""}); } }
+
+    function makeWorkbook(sheetPairs){ const wb=XLSX.utils.book_new(); sheetPairs.forEach(([sheetName,rows])=>XLSX.utils.book_append_sheet(wb,rowsToTextSheet(rows),sheetName)); return wb; }
+    function rowsToTextSheet(rows){ const sheet=XLSX.utils.aoa_to_sheet(rows.map(row=>row.map(textValue))); const range=sheet["!ref"]?XLSX.utils.decode_range(sheet["!ref"]):null; if(!range)return sheet; for(let r=range.s.r;r<=range.e.r;r++){ for(let c=range.s.c;c<=range.e.c;c++){ const address=XLSX.utils.encode_cell({r,c}), value=sheet[address]?textValue(sheet[address].v):""; sheet[address]={t:"s",v:value,w:value,z:"@"}; }} return sheet; }
+    function workbookToBlob(workbook){ const array=XLSX.write(workbook,{bookType:"xls",type:"array",cellStyles:true}); return new Blob([array],{type:"application/vnd.ms-excel"}); }
+    function renderWorking(){ el.result.className="empty"; el.result.textContent="處理中..."; }
+    function renderResultEmpty(){ el.result.className="empty"; el.result.textContent="尚未執行。"; }
+    function renderFatal(message){ activeState().output={outputs:[],beforeRows:0,afterRows:0,issues:[{sheet:"工具",row:"",column:"",message,value:""}],messages:[]}; renderStoredResult(); }
+    function renderStoredResult(){ const outputState=activeState().output; if(!outputState){ renderResultEmpty(); refreshUi(); return; } const issueRows=outputState.issues.length?outputState.issues.slice(0,300).map(item=>`<tr><td>${escapeHtml(item.sheet)}</td><td>${escapeHtml(item.row)}</td><td>${escapeHtml(item.column)}</td><td>${escapeHtml(item.message)}</td><td>${escapeHtml(item.value)}</td></tr>`).join(""):`<tr><td colspan="5"><span class="tag ok">檢查通過</span></td></tr>`; const messages=outputState.messages&&outputState.messages.length?`<div class="panel" style="margin-top:14px;"><strong>處理訊息</strong><ul class="messages">${outputState.messages.map(message=>`<li>${escapeHtml(message)}</li>`).join("")}</ul></div>`:""; el.result.className=""; el.result.innerHTML=`<div class="downloads">${(outputState.outputs||[]).map((output,index)=>`<button class="secondary" data-download="${index}">${escapeHtml(output.name)}</button>`).join("")}</div><div style="margin-top:12px;"><span class="tag ${outputState.issues.length?"error":"ok"}">${outputState.issues.length?`異常 ${outputState.issues.length} 筆`:"檢查通過"}</span></div>${renderDeliveryMissing(outputState)}<table style="margin-top:12px;"><thead><tr><th>工作表</th><th>列</th><th>欄位</th><th>訊息</th><th>值</th></tr></thead><tbody>${issueRows}</tbody></table>${messages}`; el.result.querySelectorAll("[data-download]").forEach(button=>button.addEventListener("click",()=>{ const output=outputState.outputs[Number(button.dataset.download)]; downloadBlob(output.blob,output.name); })); refreshUi(); }
+    function renderDeliveryMissing(outputState){ if(app.mode!=="delivery"||!outputState.missing)return""; if(!outputState.missing.length)return`<div style="margin-top:12px;"><span class="tag ok">製造資料庫比對通過</span></div>`; const rows=outputState.missing.map(item=>`<tr><td>${item.seq}</td><td>${escapeHtml(item.sources.join("、"))}</td><td>${escapeHtml(item.code)}</td><td>${escapeHtml(item.manufactureDate)}</td><td>${escapeHtml(item.expiryDate)}</td></tr>`).join(""); return`<table style="margin-top:12px;"><thead><tr><th>序號</th><th>對象</th><th>料號</th><th>製造日期</th><th>有效日期</th></tr></thead><tbody>${rows}</tbody></table>`; }
+    async function downloadZip(){ const outputState=activeState().output; if(!outputState||!outputState.outputs.length||typeof JSZip==="undefined")return; const zip=new JSZip(); outputState.outputs.forEach(output=>zip.file(output.name,output.blob)); downloadBlob(await zip.generateAsync({type:"blob"}),`非追代工_${app.mode==="product"?"成品製造":app.mode==="raw"?"原物料收貨":"工廠交貨"}_V3_${timestampForFile()}.zip`); }
+    function downloadBlob(blob,fileName){ const url=URL.createObjectURL(blob), link=document.createElement("a"); link.href=url; link.download=fileName; document.body.appendChild(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url),800); }
+
+    function loadProductCodes(){ return normalizeCodeArray(DEFAULT_PRODUCT_CODES); }
+    function saveProductCodes(){ localStorage.setItem(PRODUCT_CODE_STORAGE,JSON.stringify({version:1,updatedAt:new Date().toISOString(),productCodes:app.productCodes})); }
+    function renderCodes(){ document.getElementById("codeList").innerHTML=app.productCodes.map(code=>`<li><span>${escapeHtml(code)}</span><button type="button" data-code="${escapeAttr(code)}">刪除</button></li>`).join(""); document.querySelectorAll("[data-code]").forEach(button=>button.addEventListener("click",()=>{ app.productCodes=app.productCodes.filter(code=>code!==button.dataset.code); saveProductCodes(); renderCodes(); })); }
+    function addCodeFromInput(){ const code=normalizeCode(el.codeInput.value); if(!code)return; app.productCodes=normalizeCodeArray(app.productCodes.concat(code)); el.codeInput.value=""; saveProductCodes(); renderCodes(); }
+    async function importCodesJson(){ const file=el.codeFileInput.files&&el.codeFileInput.files[0]; if(!file)return; try{ app.productCodes=parseProductCodesJson(JSON.parse(await file.text())); saveProductCodes(); renderCodes(); }catch(error){ alert(`匯入產品自編碼 JSON 失敗：${error.message||error}`); } finally{ el.codeFileInput.value=""; }}
+    function parseProductCodesJson(data){ const arr=Array.isArray(data)?data:data&&data.productCodes; if(!Array.isArray(arr))throw new Error("JSON 需為陣列，或包含 productCodes 陣列。"); return normalizeCodeArray(arr); }
+    function exportCodesJson(){ downloadBlob(new Blob([JSON.stringify({version:1,updatedAt:new Date().toISOString(),productCodes:app.productCodes},null,2)],{type:"application/json;charset=utf-8"}),"product_codes.json"); }
+
+    function detectSource(fileName){ if(fileName.includes("新德貿")&&fileName.includes("日初"))return"新德貿日初"; return SOURCES.find(source=>source!=="新德貿日初"&&fileName.includes(source))||"未判定"; }
+    function parseOutputInfo(files,declareDates){ const declareYm=declareDates.map(parseYearMonth).find(Boolean); const names=files.map(file=>file.name).join("_"); const filenameYm=names.match(/(20\d{2})[._-]?(0[1-9]|1[0-2])/)||names.match(/(20\d{2})\D+(0?[1-9]|1[0-2])/); const period=declareYm?`${declareYm.y}.${pad2(declareYm.m)}`:filenameYm?`${filenameYm[1]}.${pad2(Number(filenameYm[2]))}`:"YYYY.MM"; const isJindian=names.includes("金典"); return {period,factory:isJindian?"台中":"斗六",isJindian}; }
+    function collectDeclareDates(rowGroups){ const values=[]; rowGroups.forEach(rows=>rows.forEach(row=>{ if(row&&row[1])values.push(row[1]); })); return values; }
+    function headerMap(header){ const map={}; header.forEach((name,index)=>{ const key=normalizeHeader(name); if(key&&map[key]===undefined)map[key]=index; }); return map; }
+    function normalizeHeader(value){ return textValue(value).replace(/\s+/g,"").replace(/[()（）]/g,""); }
+    function normalizeCode(value){ return textValue(value).replace(/\.0$/,""); }
+    function normalizeCodeArray(values){ return Array.from(new Set(values.map(normalizeCode).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"zh-Hant")); }
+    function required(issues,sheet,row,column,value){ if(!textValue(value))issues.push({sheet,row,column,message:"必填欄位不得為空。",value}); }
+    function dedupeRows(rows){ const seen=new Set(), out=[]; rows.forEach(row=>{ if(isBlankRow(row))return; const key=row.map(textValue).join("\u001f"); if(seen.has(key))return; seen.add(key); out.push(row); }); return out; }
+    function isValidDate10(value){ const parts=parseDateParts(value); return !!parts&&/^\d{4}\/\d{2}\/\d{2}$/.test(textValue(value)); }
+    function formatDate10(value){ const text=textValue(value); if(!text)return""; const parts=parseDateParts(text); return parts?`${parts.y}/${pad2(parts.m)}/${pad2(parts.d)}`:text; }
+    function parseDateParts(value){ const text=textValue(value); if(!text)return null; if(/^\d+(\.\d+)?$/.test(text)){ const serial=Number(text); if(serial>20000&&serial<80000){ const date=new Date(Math.round((serial-25569)*86400*1000)); return {y:date.getUTCFullYear(),m:date.getUTCMonth()+1,d:date.getUTCDate()}; }} const match=text.match(/^(20\d{2})[\/.-](0?[1-9]|1[0-2])[\/.-](0?[1-9]|[12]\d|3[01])$/)||text.match(/(20\d{2})\D+(0?[1-9]|1[0-2])\D+(0?[1-9]|[12]\d|3[01])/); if(!match)return null; const y=Number(match[1]),m=Number(match[2]),d=Number(match[3]),date=new Date(Date.UTC(y,m-1,d)); if(date.getUTCFullYear()!==y||date.getUTCMonth()+1!==m||date.getUTCDate()!==d)return null; return {y,m,d}; }
+    function parseYearMonth(value){ const text=textValue(value), date=parseDateParts(text); if(date)return {y:date.y,m:date.m}; const match=text.match(/(20\d{2})\D*(1[0-2]|0?[1-9])(?!\d)/); return match?{y:Number(match[1]),m:Number(match[2])}:null; }
+    function sumDecimalText(a,b){ const total=parseNumber(a)+parseNumber(b); return Number.isInteger(total)?String(total):String(Number(total.toFixed(6))); }
+    function sumOptionalDecimalText(a,b){ const left=textValue(a), right=textValue(b); if(!left&&!right)return""; return sumDecimalText(left,right); }
+    function parseNumber(value){ const number=Number(textValue(value).replace(/,/g,"")); return Number.isFinite(number)?number:0; }
+    function maxDateMap(map,code,parts){ const current=map.get(code); if(!current||dateKey(parts)>dateKey(current))map.set(code,parts); }
+    function dateKey(parts){ return parts.y*10000+parts.m*100+parts.d; }
+    function formatParts(parts){ return `${parts.y}/${pad2(parts.m)}/${pad2(parts.d)}`; }
+    function sameSet(a,b){ if(a.size!==b.size)return false; for(const value of a)if(!b.has(value))return false; return true; }
+    function isBlankRow(row){ return !row||row.every(value=>textValue(value)===""); }
+    function textValue(value){ return String(value??"").replace(/\u3000/g," ").trim(); }
+    function pad2(value){ return String(value).padStart(2,"0"); }
+    function timestampForFile(){ const now=new Date(); return `${now.getFullYear()}${pad2(now.getMonth()+1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`; }
+    function escapeHtml(value){ return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char])); }
+    function escapeAttr(value){ return escapeHtml(value).replace(/`/g,"&#96;"); }
+  </script>
+</body>
+</html>
