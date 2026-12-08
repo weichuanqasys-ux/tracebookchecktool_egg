@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>代工資料組合檢查工具 V5</title>
+  <title>代工資料組合檢查工具 V6</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style>
@@ -12,7 +12,7 @@
   </style>
 </head>
 <body>
-  <header><h1>代工資料組合檢查工具 V5</h1></header>
+  <header><h1>代工資料組合檢查工具 V6</h1></header>
   <main>
     <nav class="tabs">
       <button id="rawTab" class="tab active" type="button">原料收貨</button>
@@ -217,18 +217,19 @@
         if(app.mode==="product") app.product.output=await processProductFiles(app.product.files);
         if(app.mode==="delivery") app.delivery.output=await processDeliveryFiles(app.delivery.files);
         activeState().output.issues.push(...await validateDeclareDatesAcrossFiles(activeState().files));
+        if(activeState().output.issues.length>300)activeState().output.messages.push("異常明細僅顯示前 300 筆，異常總數包含全部檢查結果。");
         renderStoredResult();
       }catch(error){ renderFatal(error.message||String(error)); }
       refreshUi();
     }
 
     async function processProductFiles(files){
-      const messages=[], rawManRows=[], rawDateRows=[];
-      for(const file of files){ const wb=await readWorkbook(file); const mark=detectSource(file.name); appendPickedRows(rawManRows,readRows(wb,P.sheetMan,P.code,file.name,messages),PRODUCT_MAN_BEFORE,file.name,mark,messages); appendPickedRows(rawDateRows,readRows(wb,P.sheetDate,P.code,file.name,messages),PRODUCT_DATE_BEFORE,file.name,mark,messages); }
+      const messages=[], sourceIssues=[], rawManRows=[], rawDateRows=[];
+      for(const file of files){ const wb=await readWorkbook(file); sourceIssues.push(...validateProductSourceWorkbook(wb,file.name)); const mark=detectSource(file.name); appendPickedRows(rawManRows,readRows(wb,P.sheetMan,P.code,file.name,messages),PRODUCT_MAN_BEFORE,file.name,mark,messages); appendPickedRows(rawDateRows,readRows(wb,P.sheetDate,P.code,file.name,messages),PRODUCT_DATE_BEFORE,file.name,mark,messages); }
       const beforeMan=[PRODUCT_MAN_BEFORE].concat(rawManRows), beforeDate=[PRODUCT_DATE_BEFORE].concat(rawDateRows);
       const afterManBody=mergeProductManufactureRows(rawManRows), afterDateBody=dedupeRows(rawDateRows.map(normalizeProductDateRow));
       const afterMan=[PRODUCT_MAN_AFTER].concat(afterManBody), afterDate=[PRODUCT_DATE_AFTER].concat(afterDateBody);
-      const issues=validateProductOutput(afterMan,afterDate,findProductBlankWeightConflicts(rawManRows,rawDateRows));
+      const issues=sourceIssues.concat(validateProductOutput(afterMan,afterDate,findProductBlankWeightConflicts(rawManRows,rawDateRows)));
       const info=parseOutputInfo(files,collectDeclareDates([rawManRows,rawDateRows]));
       const dbRecords=buildManufactureRecordsFromProduct(rawDateRows);
       const outputs=[{name:`非追代工_${info.period}_成品製造(合併計算後)_${info.factory}.xls`,blob:workbookToBlob(makeWorkbook([[P.sheetMan,afterMan],[P.sheetDate,afterDate]]))}];
@@ -261,6 +262,29 @@
       const missing=targetRows.filter(row=>!dbKeys.has(manufactureKey(row[0],row[1],row[2]))).map((row,index)=>({ seq:index+1, code:row[0], manufactureDate:row[1], expiryDate:row[2], sources:Array.from(sourceByCode.get(row[0])||["未判定"]) }));
       const issues=missing.map(item=>({ sheet:D.sheet, row:item.seq+1, column:"製造資料庫", message:"交貨資料產品日期在製造資料庫找不到完全相同資料。", value:`${item.code} / ${item.manufactureDate} / ${item.expiryDate}` }));
       return { outputs:[], beforeRows:deliveryRows.length, afterRows:targetRows.length, issues, messages, missing, deliveryRows:targetRows };
+    }
+
+    function validateProductSourceWorkbook(wb,fileName){
+      const issues=[];
+      for(const [sheetName,headers] of [[P.sheetMan,PRODUCT_MAN_BEFORE],[P.sheetDate,PRODUCT_DATE_BEFORE]]){
+        const actual=wb.SheetNames.includes(sheetName)?sheetName:wb.SheetNames.find(name=>normalizeHeader(name).includes(normalizeHeader(sheetName)));
+        if(!actual){ issues.push({sheet:fileName,row:"",column:"工作表",message:`找不到「${sheetName}」工作表。`,value:""}); continue; }
+        const rows=XLSX.utils.sheet_to_json(wb.Sheets[actual],{header:1,defval:"",raw:true,blankrows:true});
+        const expected=headers.filter(name=>name!==P.mark);
+        const headerIndex=rows.findIndex(row=>row.some(cell=>expected.some(name=>normalizeHeader(cell)===normalizeHeader(name))));
+        const label=`${fileName} / ${actual}`;
+        if(headerIndex<0){ issues.push({sheet:label,row:"",column:"欄位",message:"找不到成品資料欄位標題。",value:""}); continue; }
+        const map=headerMap(rows[headerIndex]);
+        expected.forEach(name=>{ if(map[normalizeHeader(name)]===undefined)issues.push({sheet:label,row:headerIndex+1,column:name,message:"缺少欄位。",value:""}); });
+        for(let i=headerIndex+1;i<rows.length;i++){
+          const row=rows[i]; if(isBlankRow(row))continue;
+          const modeCol=map[normalizeHeader(P.declareType)], codeCol=map[normalizeHeader(P.code)], weightCol=map[normalizeHeader(P.weight)];
+          if(modeCol!==undefined&&textValue(row[modeCol])!=="1")issues.push({sheet:label,row:i+1,column:P.declareType,message:"原始申報方式必須為 1。",value:textValue(row[modeCol])});
+          if(codeCol!==undefined&&!textValue(row[codeCol]))issues.push({sheet:label,row:i+1,column:P.code,message:"原始產品自編碼不得為空。",value:""});
+          if(sheetName===P.sheetMan&&weightCol!==undefined&&!textValue(row[weightCol]))issues.push({sheet:label,row:i+1,column:P.weight,message:"原始總淨重不得為空。",value:""});
+        }
+      }
+      return issues;
     }
 
     async function validateDeclareDatesAcrossFiles(files){
