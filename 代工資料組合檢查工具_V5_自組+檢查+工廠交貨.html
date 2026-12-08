@@ -267,7 +267,8 @@
       const issues=[], entries=[];
       for(const file of files){
         const wb=await readWorkbook(file);
-        for(const name of wb.SheetNames.slice(1)){
+        for(const name of wb.SheetNames){
+          if(name.trim()==="填寫說明")continue;
           const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:"",raw:true,blankrows:true});
           const headerIndex=rows.findIndex(row=>row.some(cell=>normalizeHeader(cell)===normalizeHeader(P.declareDate)));
           if(headerIndex<0)continue;
