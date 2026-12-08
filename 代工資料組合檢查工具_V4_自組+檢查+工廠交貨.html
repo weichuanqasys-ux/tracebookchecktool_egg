@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>代工資料組合檢查工具 V3</title>
+  <title>代工資料組合檢查工具 V5</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style>
@@ -12,7 +12,7 @@
   </style>
 </head>
 <body>
-  <header><h1>代工資料組合檢查工具 V3</h1></header>
+  <header><h1>代工資料組合檢查工具 V5</h1></header>
   <main>
     <nav class="tabs">
       <button id="rawTab" class="tab active" type="button">原料收貨</button>
@@ -216,6 +216,7 @@
         if(app.mode==="raw") app.raw.output=await processRawFiles(app.raw.files);
         if(app.mode==="product") app.product.output=await processProductFiles(app.product.files);
         if(app.mode==="delivery") app.delivery.output=await processDeliveryFiles(app.delivery.files);
+        activeState().output.issues.push(...await validateDeclareDatesAcrossFiles(activeState().files));
         renderStoredResult();
       }catch(error){ renderFatal(error.message||String(error)); }
       refreshUi();
@@ -260,6 +261,29 @@
       const missing=targetRows.filter(row=>!dbKeys.has(manufactureKey(row[0],row[1],row[2]))).map((row,index)=>({ seq:index+1, code:row[0], manufactureDate:row[1], expiryDate:row[2], sources:Array.from(sourceByCode.get(row[0])||["未判定"]) }));
       const issues=missing.map(item=>({ sheet:D.sheet, row:item.seq+1, column:"製造資料庫", message:"交貨資料產品日期在製造資料庫找不到完全相同資料。", value:`${item.code} / ${item.manufactureDate} / ${item.expiryDate}` }));
       return { outputs:[], beforeRows:deliveryRows.length, afterRows:targetRows.length, issues, messages, missing, deliveryRows:targetRows };
+    }
+
+    async function validateDeclareDatesAcrossFiles(files){
+      const issues=[], entries=[];
+      for(const file of files){
+        const wb=await readWorkbook(file);
+        for(const name of wb.SheetNames){
+          const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:"",raw:true,blankrows:true});
+          const headerIndex=rows.findIndex(row=>row.some(cell=>normalizeHeader(cell)===normalizeHeader(P.declareDate)));
+          if(headerIndex<0)continue;
+          const col=rows[headerIndex].findIndex(cell=>normalizeHeader(cell)===normalizeHeader(P.declareDate));
+          for(let i=headerIndex+1;i<rows.length;i++){
+            const row=rows[i]; if(isBlankRow(row))continue;
+            const value=textValue(row[col]), date=parseDateParts(value);
+            const month=/^20\d{2}[\/.-](?:0?[1-9]|1[0-2])$|^20\d{2}(?:0[1-9]|1[0-2])$/.test(value)?parseYearMonth(value):null;
+            const key=date?`${date.y}/${pad2(date.m)}/${pad2(date.d)}`:month?`${month.y}/${pad2(month.m)}`:"";
+            if(!key)issues.push({sheet:`${file.name} / ${name}`,row:i+1,column:P.declareDate,message:value?"申報日期無法辨識，請確認日期格式。":"申報日期不得為空。",value});
+            else entries.push({sheet:`${file.name} / ${name}`,row:i+1,value,key});
+          }
+        }
+      }
+      if(entries.length){ const reference=entries[0]; entries.forEach(entry=>{ if(entry.key!==reference.key)issues.push({sheet:entry.sheet,row:entry.row,column:P.declareDate,message:`申報日期與 ${reference.sheet} 第 ${reference.row} 列（${reference.key}）不一致。`,value:entry.value}); }); }
+      return issues;
     }
 
     function readWorkbook(file){ return file.arrayBuffer().then(buffer=>XLSX.read(buffer,{type:"array",cellDates:false,cellNF:false,cellText:true})); }
